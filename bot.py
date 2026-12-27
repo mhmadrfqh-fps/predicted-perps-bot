@@ -161,8 +161,19 @@ def target_frac(strength: float) -> float:
     return math.copysign(min(frac, MAX_SYMBOL_FRAC), strength)
 
 
-def fmt_qty(qty: float) -> str:
-    text = f"{abs(qty):.6f}".rstrip("0").rstrip(".")
+# Venue quantity increments per symbol; orders off-step are refused.
+QTY_STEP = {
+    "BTC-PERP.HYPERLIQUID": 0.00001,
+    "ETH-PERP.HYPERLIQUID": 0.0001,
+    "SOL-PERP.HYPERLIQUID": 0.01,
+}
+
+
+def fmt_qty(symbol: str, qty: float) -> str:
+    step = QTY_STEP.get(symbol, 0.0001)
+    floored = math.floor(abs(qty) / step + 1e-9) * step
+    decimals = max(0, -int(math.floor(math.log10(step))))
+    text = f"{floored:.{decimals}f}".rstrip("0").rstrip(".")
     return text or "0"
 
 
@@ -264,9 +275,11 @@ def main() -> int:
             "asset_class": "crypto",
             "side": side,
             "type": "market",
-            "qty": qty_text.lstrip("-") if closing else fmt_qty(order_qty),
+            "qty": qty_text.lstrip("-") if closing else fmt_qty(symbol, order_qty),
             "time_in_force": "gtc",
         }
+        if float(payload["qty"]) <= 0:
+            continue
         if dry_run:
             log(f"DRY {side} {payload['qty']} {symbol} id={client_order_id} "
                 f"(~${abs(delta):.2f})")
